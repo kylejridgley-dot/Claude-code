@@ -3,64 +3,190 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>TimeFlow — Track Your Time</title>
+    <title>TimeFlow — Dashboard</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
     <div class="app">
-        <header>
-            <h1>TimeFlow</h1>
-            <p class="subtitle">Know where your time goes</p>
-        </header>
+        <!-- Sidebar -->
+        <nav class="sidebar">
+            <div class="sidebar-brand">
+                <div class="brand-icon">TF</div>
+                <span class="brand-name">TimeFlow</span>
+            </div>
+            <div class="nav-links">
+                <button class="nav-btn active" data-view="dashboard">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+                    Dashboard
+                </button>
+                <button class="nav-btn" data-view="calendar">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                    Calendar
+                </button>
+                <button class="nav-btn" data-view="insights">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+                    Insights
+                </button>
+            </div>
+            <div class="sidebar-footer">
+                <div class="streak-badge" id="streakBadge" title="Tracking streak">0 day streak</div>
+            </div>
+        </nav>
 
-        <main>
-            <!-- Timer Section -->
-            <section class="timer-section">
-                <div class="timer-display" id="timerDisplay">00:00:00</div>
-                <input
-                    type="text"
-                    id="taskInput"
-                    class="task-input"
-                    placeholder="What are you working on?"
-                    maxlength="100"
-                    autocomplete="off"
-                >
-                <div class="category-picker">
-                    <button class="category-btn active" data-category="work">Work</button>
-                    <button class="category-btn" data-category="learning">Learning</button>
-                    <button class="category-btn" data-category="health">Health</button>
-                    <button class="category-btn" data-category="personal">Personal</button>
-                    <button class="category-btn" data-category="sleep">Sleep</button>
-                    <button class="category-btn" data-category="break">Break</button>
-                </div>
-                <div class="timer-controls">
-                    <button id="startBtn" class="btn btn-start">Start</button>
-                    <button id="stopBtn" class="btn btn-stop" disabled>Stop</button>
+        <!-- Main Content -->
+        <div class="main">
+            <!-- ═══════════════ DASHBOARD VIEW ═══════════════ -->
+            <div class="view active" id="dashboardView">
+                <div class="view-header">
+                    <div>
+                        <h1 class="view-title">Dashboard</h1>
+                        <p class="view-subtitle" id="dashboardDate"></p>
+                    </div>
                     <button id="addManualBtn" class="btn btn-manual">+ Add Entry</button>
                 </div>
-            </section>
 
-            <!-- Today's Summary -->
-            <section class="summary-section">
-                <h2>Today's Summary</h2>
-                <div class="summary-bar" id="summaryBar"></div>
-                <div class="summary-stats" id="summaryStats"></div>
-            </section>
+                <div class="dashboard-grid">
+                    <!-- Clock & Timer Card -->
+                    <div class="card card-clock">
+                        <div class="clock-container">
+                            <canvas id="clockCanvas" width="200" height="200"></canvas>
+                            <div class="digital-time" id="digitalTime"></div>
+                        </div>
+                        <div class="timer-area">
+                            <div class="timer-display" id="timerDisplay">00:00:00</div>
+                            <input type="text" id="taskInput" class="task-input" placeholder="What are you working on?" maxlength="100" autocomplete="off">
+                            <div class="category-picker" id="mainCategoryPicker">
+                                <button class="category-btn active" data-category="work">Work</button>
+                                <button class="category-btn" data-category="learning">Learning</button>
+                                <button class="category-btn" data-category="health">Health</button>
+                                <button class="category-btn" data-category="personal">Personal</button>
+                                <button class="category-btn" data-category="sleep">Sleep</button>
+                                <button class="category-btn" data-category="break">Break</button>
+                            </div>
+                            <div class="timer-controls">
+                                <button id="startBtn" class="btn btn-start">Start Timer</button>
+                                <button id="stopBtn" class="btn btn-stop" disabled>Stop</button>
+                            </div>
+                        </div>
+                    </div>
 
-            <!-- Log Section -->
-            <section class="log-section">
-                <div class="log-header">
-                    <h2>Time Log</h2>
-                    <div class="log-controls">
-                        <select id="dateFilter" class="date-filter"></select>
-                        <button id="clearBtn" class="btn btn-clear">Clear Day</button>
+                    <!-- Quick Stats -->
+                    <div class="card card-stats">
+                        <h3 class="card-title">Today's Stats</h3>
+                        <div class="quick-stats" id="quickStats">
+                            <div class="qs-item">
+                                <div class="qs-value" id="qsTotalTime">0h 0m</div>
+                                <div class="qs-label">Total Tracked</div>
+                            </div>
+                            <div class="qs-item">
+                                <div class="qs-value" id="qsEntries">0</div>
+                                <div class="qs-label">Entries</div>
+                            </div>
+                            <div class="qs-item">
+                                <div class="qs-value" id="qsTopCategory">—</div>
+                                <div class="qs-label">Top Category</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Today's Breakdown -->
+                    <div class="card card-breakdown">
+                        <h3 class="card-title">Time Breakdown</h3>
+                        <div class="breakdown-bar" id="breakdownBar"></div>
+                        <div class="breakdown-list" id="breakdownList"></div>
+                    </div>
+
+                    <!-- Recent Entries -->
+                    <div class="card card-recent">
+                        <div class="card-title-row">
+                            <h3 class="card-title">Recent Entries</h3>
+                            <button class="btn btn-clear" id="clearDayBtn">Clear Today</button>
+                        </div>
+                        <div class="log-entries" id="logEntries">
+                            <p class="empty-state">No entries yet. Start the timer!</p>
+                        </div>
                     </div>
                 </div>
-                <div class="log-entries" id="logEntries">
-                    <p class="empty-state">No entries yet. Start the timer to track your first task!</p>
+            </div>
+
+            <!-- ═══════════════ CALENDAR VIEW ═══════════════ -->
+            <div class="view" id="calendarView">
+                <div class="view-header">
+                    <div>
+                        <h1 class="view-title">Calendar</h1>
+                        <p class="view-subtitle">Color-coded by how you spent your time</p>
+                    </div>
                 </div>
-            </section>
-        </main>
+
+                <div class="calendar-container">
+                    <div class="calendar-nav">
+                        <button class="btn btn-icon" id="calPrev">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+                        </button>
+                        <h2 class="calendar-month" id="calMonth"></h2>
+                        <button class="btn btn-icon" id="calNext">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+                        </button>
+                    </div>
+                    <div class="calendar-grid">
+                        <div class="cal-header">Sun</div>
+                        <div class="cal-header">Mon</div>
+                        <div class="cal-header">Tue</div>
+                        <div class="cal-header">Wed</div>
+                        <div class="cal-header">Thu</div>
+                        <div class="cal-header">Fri</div>
+                        <div class="cal-header">Sat</div>
+                        <div id="calCells"></div>
+                    </div>
+
+                    <!-- Day Detail Panel -->
+                    <div class="day-detail" id="dayDetail">
+                        <h3 id="dayDetailTitle"></h3>
+                        <div class="day-detail-bar" id="dayDetailBar"></div>
+                        <div class="day-detail-stats" id="dayDetailStats"></div>
+                        <div class="day-detail-entries" id="dayDetailEntries"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ═══════════════ INSIGHTS VIEW ═══════════════ -->
+            <div class="view" id="insightsView">
+                <div class="view-header">
+                    <div>
+                        <h1 class="view-title">Insights</h1>
+                        <p class="view-subtitle">Understand your time patterns</p>
+                    </div>
+                    <div class="period-toggle">
+                        <button class="period-btn active" data-period="daily">Daily</button>
+                        <button class="period-btn" data-period="weekly">Weekly</button>
+                        <button class="period-btn" data-period="monthly">Monthly</button>
+                    </div>
+                </div>
+
+                <div class="insights-grid">
+                    <!-- Summary Cards -->
+                    <div class="insights-summary" id="insightsSummary"></div>
+
+                    <!-- Bar Chart -->
+                    <div class="card card-chart">
+                        <h3 class="card-title" id="chartTitle">Daily Breakdown</h3>
+                        <div class="chart-container" id="chartContainer"></div>
+                    </div>
+
+                    <!-- Category Averages -->
+                    <div class="card card-averages">
+                        <h3 class="card-title" id="avgTitle">Daily Averages</h3>
+                        <div class="averages-list" id="averagesList"></div>
+                    </div>
+
+                    <!-- Accountability -->
+                    <div class="card card-accountability">
+                        <h3 class="card-title">Accountability</h3>
+                        <div class="accountability-grid" id="accountabilityGrid"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
     </div>
 
     <!-- Manual Entry Modal -->
@@ -69,7 +195,7 @@
             <h3>Add Past Entry</h3>
             <div class="modal-field">
                 <label for="manualTask">What did you do?</label>
-                <input type="text" id="manualTask" placeholder="e.g. Sleep" maxlength="100" autocomplete="off">
+                <input type="text" id="manualTask" placeholder="e.g. Sleep, Deep Work, Gym" maxlength="100" autocomplete="off">
             </div>
             <div class="modal-field">
                 <label>Category</label>
