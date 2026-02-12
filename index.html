@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TimeFlow — Track Your Time</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="app">
+        <header>
+            <h1>TimeFlow</h1>
+            <p class="subtitle">Know where your time goes</p>
+        </header>
+
+        <main>
+            <!-- Timer Section -->
+            <section class="timer-section">
+                <div class="timer-display" id="timerDisplay">00:00:00</div>
+                <input
+                    type="text"
+                    id="taskInput"
+                    class="task-input"
+                    placeholder="What are you working on?"
+                    maxlength="100"
+                    autocomplete="off"
+                >
+                <div class="category-picker">
+                    <button class="category-btn active" data-category="work">Work</button>
+                    <button class="category-btn" data-category="learning">Learning</button>
+                    <button class="category-btn" data-category="health">Health</button>
+                    <button class="category-btn" data-category="personal">Personal</button>
+                    <button class="category-btn" data-category="break">Break</button>
+                </div>
+                <div class="timer-controls">
+                    <button id="startBtn" class="btn btn-start">Start</button>
+                    <button id="stopBtn" class="btn btn-stop" disabled>Stop</button>
+                </div>
+            </section>
+
+            <!-- Today's Summary -->
+            <section class="summary-section">
+                <h2>Today's Summary</h2>
+                <div class="summary-bar" id="summaryBar"></div>
+                <div class="summary-stats" id="summaryStats"></div>
+            </section>
+
+            <!-- Log Section -->
+            <section class="log-section">
+                <div class="log-header">
+                    <h2>Time Log</h2>
+                    <div class="log-controls">
+                        <select id="dateFilter" class="date-filter"></select>
+                        <button id="clearBtn" class="btn btn-clear">Clear Day</button>
+                    </div>
+                </div>
+                <div class="log-entries" id="logEntries">
+                    <p class="empty-state">No entries yet. Start the timer to track your first task!</p>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
