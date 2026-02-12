@@ -15,10 +15,14 @@ let startTime = null;
 let selectedCategory = 'work';
 let calYear, calMonth, selectedCalDay = null;
 let currentPeriod = 'daily';
+let reviewWeekOffset = 0;
+let notificationsEnabled = false;
+let notifCheckInterval = null;
 
 // ─── Helpers ─────────────────────────────────────────────────
 const pad = n => String(n).padStart(2, '0');
 const $ = id => document.getElementById(id);
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 
 function formatDuration(ms) {
     const s = Math.floor(ms / 1000);
@@ -47,6 +51,21 @@ function dateLabel(key) {
 
 function escapeHtml(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 
+function getWeekDates(offset) {
+    const now = new Date();
+    const dayOfWeek = now.getDay();
+    const monday = new Date(now);
+    monday.setDate(now.getDate() - ((dayOfWeek + 6) % 7) + (offset * 7));
+    monday.setHours(0, 0, 0, 0);
+    const days = [];
+    for (let i = 0; i < 7; i++) {
+        const d = new Date(monday);
+        d.setDate(monday.getDate() + i);
+        days.push(d.toISOString().slice(0, 10));
+    }
+    return days;
+}
+
 // ─── Storage ─────────────────────────────────────────────────
 function loadEntries() {
     try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }
@@ -59,6 +78,7 @@ function addEntry(entry) {
     const entries = loadEntries();
     entries.unshift(entry);
     saveEntries(entries);
+    localStorage.setItem('timeflow_last_entry', String(Date.now()));
 }
 
 function deleteEntry(id) {
@@ -66,11 +86,15 @@ function deleteEntry(id) {
     renderAll();
 }
 
-// Make deleteEntry accessible from inline onclick
 window.deleteEntry = deleteEntry;
 
 function entriesForDate(dateKey) {
     return loadEntries().filter(e => e.date === dateKey);
+}
+
+function entriesForDates(dateKeys) {
+    const set = new Set(dateKeys);
+    return loadEntries().filter(e => set.has(e.date));
 }
 
 function getTotals(entries) {
@@ -83,27 +107,134 @@ function getTotals(entries) {
     return { totals, grand };
 }
 
+function getTagTotals(entries) {
+    const tags = {};
+    entries.forEach(e => {
+        if (e.tag) {
+            const key = `${e.category}::${e.tag}`;
+            tags[key] = (tags[key] || 0) + e.duration;
+        }
+    });
+    return tags;
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  THEME TOGGLE
+// ═══════════════════════════════════════════════════════════════
+function getTheme() { return localStorage.getItem('timeflow_theme') || 'dark'; }
+
+function setTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('timeflow_theme', theme);
+    $('themeIconDark').style.display = theme === 'dark' ? 'block' : 'none';
+    $('themeIconLight').style.display = theme === 'light' ? 'block' : 'none';
+}
+
+$('themeToggle').addEventListener('click', () => {
+    setTheme(getTheme() === 'dark' ? 'light' : 'dark');
+});
+
+setTheme(getTheme());
+
+// ═══════════════════════════════════════════════════════════════
+//  NOTIFICATIONS
+// ═══════════════════════════════════════════════════════════════
+function getNotifPref() { return localStorage.getItem('timeflow_notif') === 'true'; }
+
+function updateNotifUI() {
+    $('notifIconOff').style.display = notificationsEnabled ? 'none' : 'block';
+    $('notifIconOn').style.display = notificationsEnabled ? 'block' : 'none';
+    $('notifToggle').classList.toggle('active', notificationsEnabled);
+}
+
+function startNotifCheck() {
+    if (notifCheckInterval) clearInterval(notifCheckInterval);
+    notifCheckInterval = setInterval(() => {
+        if (!notificationsEnabled) return;
+        const last = parseInt(localStorage.getItem('timeflow_last_entry') || '0');
+        const elapsed = Date.now() - last;
+        // Remind after 2 hours of no tracking
+        if (elapsed > 2 * 3600000 && last > 0) {
+            const hours = Math.floor(elapsed / 3600000);
+            new Notification('TimeFlow Reminder', {
+                body: `You haven't tracked anything in ${hours}h. What are you up to?`,
+                icon: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">TF</text></svg>',
+            });
+            // Reset so we don't spam — set to now
+            localStorage.setItem('timeflow_last_entry', String(Date.now()));
+        }
+    }, 10 * 60000); // Check every 10 minutes
+}
+
+async function toggleNotifications() {
+    if (notificationsEnabled) {
+        notificationsEnabled = false;
+        localStorage.setItem('timeflow_notif', 'false');
+        if (notifCheckInterval) clearInterval(notifCheckInterval);
+    } else {
+        if (!('Notification' in window)) {
+            alert('Your browser doesn\'t support notifications');
+            return;
+        }
+        let perm = Notification.permission;
+        if (perm === 'default') {
+            perm = await Notification.requestPermission();
+        }
+        if (perm === 'granted') {
+            notificationsEnabled = true;
+            localStorage.setItem('timeflow_notif', 'true');
+            if (!localStorage.getItem('timeflow_last_entry')) {
+                localStorage.setItem('timeflow_last_entry', String(Date.now()));
+            }
+            startNotifCheck();
+        } else {
+            alert('Notification permission denied. Enable it in your browser settings.');
+        }
+    }
+    updateNotifUI();
+}
+
+$('notifToggle').addEventListener('click', toggleNotifications);
+
+// Restore notif state
+if (getNotifPref() && Notification.permission === 'granted') {
+    notificationsEnabled = true;
+    startNotifCheck();
+}
+updateNotifUI();
+
 // ─── Analog Clock ────────────────────────────────────────────
 const clockCanvas = $('clockCanvas');
 const clockCtx = clockCanvas.getContext('2d');
+
+function getThemeColors() {
+    const s = getComputedStyle(document.documentElement);
+    return {
+        face: s.getPropertyValue('--clock-face').trim(),
+        border: s.getPropertyValue('--clock-border').trim(),
+        marker: s.getPropertyValue('--clock-marker').trim(),
+        markerMinor: s.getPropertyValue('--clock-marker-minor').trim(),
+        hand: s.getPropertyValue('--clock-hand').trim(),
+        accent: s.getPropertyValue('--accent').trim(),
+    };
+}
 
 function drawClock() {
     const now = new Date();
     const w = clockCanvas.width, h = clockCanvas.height;
     const cx = w / 2, cy = h / 2, r = Math.min(cx, cy) - 10;
+    const c = getThemeColors();
 
     clockCtx.clearRect(0, 0, w, h);
 
-    // Face
     clockCtx.beginPath();
     clockCtx.arc(cx, cy, r, 0, Math.PI * 2);
-    clockCtx.fillStyle = '#12141d';
+    clockCtx.fillStyle = c.face;
     clockCtx.fill();
-    clockCtx.strokeStyle = '#252a3a';
+    clockCtx.strokeStyle = c.border;
     clockCtx.lineWidth = 2;
     clockCtx.stroke();
 
-    // Hour markers
     for (let i = 0; i < 12; i++) {
         const angle = (i * Math.PI) / 6 - Math.PI / 2;
         const isMain = i % 3 === 0;
@@ -112,56 +243,50 @@ function drawClock() {
         clockCtx.beginPath();
         clockCtx.moveTo(cx + Math.cos(angle) * start, cy + Math.sin(angle) * start);
         clockCtx.lineTo(cx + Math.cos(angle) * (r - 4), cy + Math.sin(angle) * (r - 4));
-        clockCtx.strokeStyle = isMain ? '#e4e4e7' : '#6b7080';
+        clockCtx.strokeStyle = isMain ? c.marker : c.markerMinor;
         clockCtx.lineWidth = isMain ? 2.5 : 1.5;
         clockCtx.stroke();
     }
 
-    // Hour hand
     const hr = now.getHours() % 12 + now.getMinutes() / 60;
     const hAngle = (hr * Math.PI) / 6 - Math.PI / 2;
     clockCtx.beginPath();
     clockCtx.moveTo(cx, cy);
     clockCtx.lineTo(cx + Math.cos(hAngle) * (r * 0.5), cy + Math.sin(hAngle) * (r * 0.5));
-    clockCtx.strokeStyle = '#e4e4e7';
+    clockCtx.strokeStyle = c.hand;
     clockCtx.lineWidth = 4;
     clockCtx.lineCap = 'round';
     clockCtx.stroke();
 
-    // Minute hand
     const mAngle = (now.getMinutes() * Math.PI) / 30 - Math.PI / 2;
     clockCtx.beginPath();
     clockCtx.moveTo(cx, cy);
     clockCtx.lineTo(cx + Math.cos(mAngle) * (r * 0.72), cy + Math.sin(mAngle) * (r * 0.72));
-    clockCtx.strokeStyle = '#e4e4e7';
+    clockCtx.strokeStyle = c.hand;
     clockCtx.lineWidth = 2.5;
     clockCtx.stroke();
 
-    // Second hand
     const sAngle = (now.getSeconds() * Math.PI) / 30 - Math.PI / 2;
     clockCtx.beginPath();
     clockCtx.moveTo(cx, cy);
     clockCtx.lineTo(cx + Math.cos(sAngle) * (r * 0.78), cy + Math.sin(sAngle) * (r * 0.78));
-    clockCtx.strokeStyle = '#6366f1';
+    clockCtx.strokeStyle = c.accent;
     clockCtx.lineWidth = 1.5;
     clockCtx.stroke();
 
-    // Center dot
     clockCtx.beginPath();
     clockCtx.arc(cx, cy, 4, 0, Math.PI * 2);
-    clockCtx.fillStyle = '#6366f1';
+    clockCtx.fillStyle = c.accent;
     clockCtx.fill();
 
-    // Digital time
     $('digitalTime').textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-
-    // Dashboard date
     $('dashboardDate').textContent = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
 }
 
 // ─── Timer ───────────────────────────────────────────────────
 const timerDisplay = $('timerDisplay');
 const taskInput = $('taskInput');
+const tagInput = $('tagInput');
 const startBtn = $('startBtn');
 const stopBtn = $('stopBtn');
 const categoryBtns = document.querySelectorAll('#mainCategoryPicker .category-btn');
@@ -172,6 +297,7 @@ function startTimer() {
     startBtn.disabled = true;
     stopBtn.disabled = false;
     taskInput.disabled = true;
+    tagInput.disabled = true;
     categoryBtns.forEach(b => b.disabled = true);
     timerInterval = setInterval(() => {
         timerDisplay.textContent = formatDuration(Date.now() - startTime);
@@ -184,10 +310,12 @@ function stopTimer() {
     const end = Date.now();
     const dur = end - startTime;
     if (dur >= 5000) {
+        const tag = tagInput.value.trim() || '';
         addEntry({
             id: crypto.randomUUID(),
             task: taskInput.value.trim() || 'Untitled task',
             category: selectedCategory,
+            tag,
             start: startTime, end, duration: dur,
             date: new Date(startTime).toISOString().slice(0, 10),
         });
@@ -197,7 +325,9 @@ function stopTimer() {
     startBtn.disabled = false;
     stopBtn.disabled = true;
     taskInput.disabled = false;
+    tagInput.disabled = false;
     taskInput.value = '';
+    tagInput.value = '';
     taskInput.focus();
     categoryBtns.forEach(b => b.disabled = false);
     startTime = null;
@@ -230,6 +360,7 @@ document.querySelectorAll('.nav-btn').forEach(btn => {
 // ─── Manual Entry Modal ──────────────────────────────────────
 const manualModal = $('manualModal');
 const manualTask = $('manualTask');
+const manualTag = $('manualTag');
 const manualDate = $('manualDate');
 const manualStart = $('manualStart');
 const manualEnd = $('manualEnd');
@@ -240,6 +371,7 @@ let modalCategory = 'sleep';
 function openManualModal() {
     manualDate.value = todayKey();
     manualTask.value = '';
+    manualTag.value = '';
     manualStart.value = '23:00';
     manualEnd.value = '07:00';
     modalCategory = 'sleep';
@@ -264,6 +396,7 @@ function updateDurationHint() {
 
 function saveManualEntry() {
     const task = manualTask.value.trim() || 'Untitled task';
+    const tag = manualTag.value.trim() || '';
     const dateStr = manualDate.value;
     if (!dateStr || !manualStart.value || !manualEnd.value) return;
     const [sh, sm] = manualStart.value.split(':').map(Number);
@@ -273,7 +406,7 @@ function saveManualEntry() {
     if (e <= s) e = new Date(e.getTime() + 86400000);
     const dur = e.getTime() - s.getTime();
     if (dur < 60000) return;
-    addEntry({ id: crypto.randomUUID(), task, category: modalCategory, start: s.getTime(), end: e.getTime(), duration: dur, date: dateStr });
+    addEntry({ id: crypto.randomUUID(), task, category: modalCategory, tag, start: s.getTime(), end: e.getTime(), duration: dur, date: dateStr });
     closeManualModal();
     renderAll();
 }
@@ -302,28 +435,38 @@ $('clearDayBtn').addEventListener('click', () => {
 });
 
 // ═══════════════════════════════════════════════════════════════
+//  RENDER HELPERS
+// ═══════════════════════════════════════════════════════════════
+function renderEntryHtml(e, showDelete) {
+    const tagChip = e.tag ? `<span class="entry-tag">${escapeHtml(e.tag)}</span>` : '';
+    const delBtn = showDelete ? `<button class="delete-btn" onclick="deleteEntry('${e.id}')" title="Delete">&times;</button>` : '';
+    return `<div class="log-entry">
+        <div class="cat-dot" data-category="${e.category}"></div>
+        <div class="entry-info">
+            <div class="entry-task">${escapeHtml(e.task)}${tagChip}</div>
+            <div class="entry-time-range">${formatTime(new Date(e.start))} — ${formatTime(new Date(e.end))}</div>
+        </div>
+        <div class="entry-duration">${formatShort(e.duration)}</div>
+        ${delBtn}
+    </div>`;
+}
+
+// ═══════════════════════════════════════════════════════════════
 //  RENDER: Dashboard
 // ═══════════════════════════════════════════════════════════════
 function renderDashboard() {
     const entries = entriesForDate(todayKey());
     const { totals, grand } = getTotals(entries);
 
-    // Quick stats
     $('qsTotalTime').textContent = formatShort(grand);
     $('qsEntries').textContent = entries.length;
     const top = Object.entries(totals).sort((a, b) => b[1] - a[1])[0];
-    $('qsTopCategory').textContent = top ? top[0].charAt(0).toUpperCase() + top[0].slice(1) : '—';
+    $('qsTopCategory').textContent = top ? cap(top[0]) : '—';
 
-    // Breakdown bar
     const bar = $('breakdownBar');
-    if (grand === 0) {
-        bar.innerHTML = '';
-    } else {
-        bar.innerHTML = Object.entries(totals).sort((a, b) => b[1] - a[1])
-            .map(([c, d]) => `<div class="segment" data-category="${c}" style="width:${(d/grand*100).toFixed(1)}%"></div>`).join('');
-    }
+    bar.innerHTML = grand === 0 ? '' : Object.entries(totals).sort((a, b) => b[1] - a[1])
+        .map(([c, d]) => `<div class="segment" data-category="${c}" style="width:${(d/grand*100).toFixed(1)}%"></div>`).join('');
 
-    // Breakdown list
     const list = $('breakdownList');
     if (grand === 0) {
         list.innerHTML = '<p class="empty-state" style="padding:0.5rem">No data yet today</p>';
@@ -337,24 +480,11 @@ function renderDashboard() {
             </div>`).join('');
     }
 
-    // Log entries
     const log = $('logEntries');
-    if (entries.length === 0) {
-        log.innerHTML = '<p class="empty-state">No entries yet. Start the timer!</p>';
-    } else {
-        log.innerHTML = entries.map(e => `
-            <div class="log-entry">
-                <div class="cat-dot" data-category="${e.category}"></div>
-                <div class="entry-info">
-                    <div class="entry-task">${escapeHtml(e.task)}</div>
-                    <div class="entry-time-range">${formatTime(new Date(e.start))} — ${formatTime(new Date(e.end))}</div>
-                </div>
-                <div class="entry-duration">${formatShort(e.duration)}</div>
-                <button class="delete-btn" onclick="deleteEntry('${e.id}')" title="Delete">&times;</button>
-            </div>`).join('');
-    }
+    log.innerHTML = entries.length === 0
+        ? '<p class="empty-state">No entries yet. Start the timer!</p>'
+        : entries.map(e => renderEntryHtml(e, true)).join('');
 
-    // Streak
     renderStreak();
 }
 
@@ -363,12 +493,8 @@ function renderStreak() {
     const d = new Date();
     while (true) {
         const key = d.toISOString().slice(0, 10);
-        if (entriesForDate(key).length > 0) {
-            streak++;
-            d.setDate(d.getDate() - 1);
-        } else {
-            break;
-        }
+        if (entriesForDate(key).length > 0) { streak++; d.setDate(d.getDate() - 1); }
+        else break;
     }
     $('streakBadge').textContent = `${streak} day streak`;
 }
@@ -392,39 +518,31 @@ function renderCalendar() {
     const startDay = first.getDay();
     const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
     const prevDays = new Date(calYear, calMonth, 0).getDate();
-
     const allEntries = loadEntries();
     const today = todayKey();
     let html = '';
 
-    // Previous month fill
     for (let i = startDay - 1; i >= 0; i--) {
         const day = prevDays - i;
         const m = calMonth === 0 ? 11 : calMonth - 1;
         const y = calMonth === 0 ? calYear - 1 : calYear;
-        const key = `${y}-${pad(m + 1)}-${pad(day)}`;
-        html += buildCalCell(key, day, true, allEntries, today);
+        html += buildCalCell(`${y}-${pad(m + 1)}-${pad(day)}`, day, true, allEntries, today);
     }
 
-    // Current month
     for (let d = 1; d <= daysInMonth; d++) {
-        const key = `${calYear}-${pad(calMonth + 1)}-${pad(d)}`;
-        html += buildCalCell(key, d, false, allEntries, today);
+        html += buildCalCell(`${calYear}-${pad(calMonth + 1)}-${pad(d)}`, d, false, allEntries, today);
     }
 
-    // Next month fill
     const totalCells = startDay + daysInMonth;
     const remaining = (7 - (totalCells % 7)) % 7;
     for (let d = 1; d <= remaining; d++) {
         const m = calMonth === 11 ? 0 : calMonth + 1;
         const y = calMonth === 11 ? calYear + 1 : calYear;
-        const key = `${y}-${pad(m + 1)}-${pad(d)}`;
-        html += buildCalCell(key, d, true, allEntries, today);
+        html += buildCalCell(`${y}-${pad(m + 1)}-${pad(d)}`, d, true, allEntries, today);
     }
 
     calCells.innerHTML = html;
 
-    // Click handlers
     calCells.querySelectorAll('.cal-cell').forEach(cell => {
         cell.addEventListener('click', () => {
             calCells.querySelectorAll('.cal-cell').forEach(c => c.classList.remove('selected'));
@@ -438,19 +556,13 @@ function renderCalendar() {
 function buildCalCell(dateKey, day, isOther, allEntries, today) {
     const dayEntries = allEntries.filter(e => e.date === dateKey);
     const { totals, grand } = getTotals(dayEntries);
-    const isToday = dateKey === today;
-    const isSelected = dateKey === selectedCalDay;
-
     let bars = '';
     if (grand > 0) {
         bars = Object.entries(totals).sort((a, b) => b[1] - a[1]).slice(0, 4)
             .map(([c]) => `<div class="cal-mini-bar" style="background:${CAT_COLORS[c]}; width:${Math.max(20, (totals[c]/grand*100))}%"></div>`).join('');
     }
-
-    return `<div class="cal-cell${isOther ? ' other-month' : ''}${isToday ? ' today' : ''}${isSelected ? ' selected' : ''}" data-date="${dateKey}">
-        <div class="cal-day">${day}</div>
-        <div class="cal-bars">${bars}</div>
-    </div>`;
+    return `<div class="cal-cell${isOther ? ' other-month' : ''}${dateKey === today ? ' today' : ''}${dateKey === selectedCalDay ? ' selected' : ''}" data-date="${dateKey}">
+        <div class="cal-day">${day}</div><div class="cal-bars">${bars}</div></div>`;
 }
 
 function renderDayDetail(dateKey) {
@@ -458,8 +570,8 @@ function renderDayDetail(dateKey) {
     const entries = entriesForDate(dateKey);
     const { totals, grand } = getTotals(entries);
 
-    $('dayDetailTitle').textContent = dateLabel(dateKey) === 'Today' || dateLabel(dateKey) === 'Yesterday'
-        ? dateLabel(dateKey)
+    const lbl = dateLabel(dateKey);
+    $('dayDetailTitle').textContent = (lbl === 'Today' || lbl === 'Yesterday') ? lbl
         : new Date(dateKey + 'T12:00:00').toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
 
     if (entries.length === 0) {
@@ -477,16 +589,7 @@ function renderDayDetail(dateKey) {
         .map(([c, d]) => `<div class="day-detail-stat"><div class="ds-dot" style="background:${CAT_COLORS[c]}"></div>${c}: ${formatShort(d)}</div>`).join('') +
         `<div class="day-detail-stat" style="font-weight:600">Total: ${formatShort(grand)}</div>`;
 
-    $('dayDetailEntries').innerHTML = entries.map(e => `
-        <div class="log-entry">
-            <div class="cat-dot" data-category="${e.category}"></div>
-            <div class="entry-info">
-                <div class="entry-task">${escapeHtml(e.task)}</div>
-                <div class="entry-time-range">${formatTime(new Date(e.start))} — ${formatTime(new Date(e.end))}</div>
-            </div>
-            <div class="entry-duration">${formatShort(e.duration)}</div>
-        </div>`).join('');
-
+    $('dayDetailEntries').innerHTML = entries.map(e => renderEntryHtml(e, false)).join('');
     panel.classList.add('open');
 }
 
@@ -499,14 +602,11 @@ $('calNext').addEventListener('click', () => { calMonth++; if (calMonth > 11) { 
 function renderInsights() {
     const all = loadEntries();
     const period = currentPeriod;
-
-    // Get date ranges
     const today = new Date();
     let buckets = [];
     let periodLabel = '';
 
     if (period === 'daily') {
-        // Last 14 days
         for (let i = 13; i >= 0; i--) {
             const d = new Date(today); d.setDate(d.getDate() - i);
             const key = d.toISOString().slice(0, 10);
@@ -514,7 +614,6 @@ function renderInsights() {
         }
         periodLabel = 'Last 14 Days';
     } else if (period === 'weekly') {
-        // Last 8 weeks
         for (let w = 7; w >= 0; w--) {
             const weekEnd = new Date(today); weekEnd.setDate(weekEnd.getDate() - w * 7);
             const weekStart = new Date(weekEnd); weekStart.setDate(weekStart.getDate() - 6);
@@ -522,36 +621,25 @@ function renderInsights() {
             for (let d = new Date(weekStart); d <= weekEnd; d.setDate(d.getDate() + 1)) {
                 keys.push(d.toISOString().slice(0, 10));
             }
-            buckets.push({
-                label: `${weekStart.toLocaleDateString([], {month:'short',day:'numeric'})}`,
-                dateKeys: keys
-            });
+            buckets.push({ label: weekStart.toLocaleDateString([], { month: 'short', day: 'numeric' }), dateKeys: keys });
         }
         periodLabel = 'Last 8 Weeks';
     } else {
-        // Last 6 months
         for (let m = 5; m >= 0; m--) {
             const d = new Date(today.getFullYear(), today.getMonth() - m, 1);
-            const daysInMonth = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+            const dim = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
             const keys = [];
-            for (let day = 1; day <= daysInMonth; day++) {
-                keys.push(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(day)}`);
-            }
-            buckets.push({
-                label: d.toLocaleDateString([], { month: 'short' }),
-                dateKeys: keys
-            });
+            for (let day = 1; day <= dim; day++) keys.push(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(day)}`);
+            buckets.push({ label: d.toLocaleDateString([], { month: 'short' }), dateKeys: keys });
         }
         periodLabel = 'Last 6 Months';
     }
 
-    // Compute per-bucket data
     const bucketData = buckets.map(b => {
         const entries = all.filter(e => b.dateKeys.includes(e.date));
         return { ...b, ...getTotals(entries) };
     });
 
-    // Summary cards
     const totalAll = bucketData.reduce((s, b) => s + b.grand, 0);
     const daysTracked = new Set(all.map(e => e.date)).size;
     const avgPerDay = daysTracked > 0 ? totalAll / daysTracked : 0;
@@ -563,34 +651,26 @@ function renderInsights() {
         <div class="summary-card"><div class="sc-value">${formatShort(totalAll)}</div><div class="sc-label">${periodLabel}</div></div>
         <div class="summary-card"><div class="sc-value">${daysTracked}</div><div class="sc-label">Days Tracked</div></div>
         <div class="summary-card"><div class="sc-value">${formatShort(avgPerDay)}</div><div class="sc-label">Avg / Day</div></div>
-        <div class="summary-card"><div class="sc-value">${topCat ? topCat[0].charAt(0).toUpperCase() + topCat[0].slice(1) : '—'}</div><div class="sc-label">Top Category</div></div>
-    `;
+        <div class="summary-card"><div class="sc-value">${topCat ? cap(topCat[0]) : '—'}</div><div class="sc-label">Top Category</div></div>`;
 
-    // Chart title
     $('chartTitle').textContent = period === 'daily' ? 'Daily Breakdown' : period === 'weekly' ? 'Weekly Breakdown' : 'Monthly Breakdown';
 
-    // Bar chart
     const maxHours = Math.max(...bucketData.map(b => b.grand / 3600000), 1);
     const chartHeight = 170;
-
     $('chartContainer').innerHTML = bucketData.map(b => {
         const h = b.grand > 0 ? (b.grand / 3600000 / maxHours * chartHeight) : 0;
         const segments = Object.entries(b.totals).sort((a, bb) => bb[1] - a[1])
-            .map(([c, d]) => `<div class="cs-segment" data-category="${c}" style="height:${(d / b.grand * h).toFixed(1)}px; background:${CAT_COLORS[c]}"></div>`).join('');
+            .map(([c, d]) => `<div class="cs-segment" style="height:${(d/b.grand*h).toFixed(1)}px; background:${CAT_COLORS[c]}"></div>`).join('');
         return `<div class="chart-bar-group">
             <div class="chart-hours">${b.grand > 0 ? (b.grand/3600000).toFixed(1) + 'h' : ''}</div>
             <div class="chart-stack" style="height:${h}px">${segments}</div>
-            <div class="chart-label">${b.label}</div>
-        </div>`;
+            <div class="chart-label">${b.label}</div></div>`;
     }).join('');
 
-    // Averages
     $('avgTitle').textContent = period === 'daily' ? 'Daily Averages' : period === 'weekly' ? 'Weekly Averages' : 'Monthly Averages';
     const numBuckets = bucketData.filter(b => b.grand > 0).length || 1;
     const catAvgs = {};
-    bucketData.forEach(b => {
-        Object.entries(b.totals).forEach(([c, d]) => { catAvgs[c] = (catAvgs[c] || 0) + d; });
-    });
+    bucketData.forEach(b => { Object.entries(b.totals).forEach(([c, d]) => { catAvgs[c] = (catAvgs[c] || 0) + d; }); });
     const maxAvg = Math.max(...Object.values(catAvgs).map(v => v / numBuckets), 1);
 
     $('averagesList').innerHTML = Object.entries(catAvgs).sort((a, b) => b[1] - a[1]).map(([c, d]) => {
@@ -599,11 +679,9 @@ function renderInsights() {
             <div class="avg-dot" style="background:${CAT_COLORS[c]}"></div>
             <div class="avg-name">${c}</div>
             <div class="avg-bar-bg"><div class="avg-bar-fill" style="width:${(avg/maxAvg*100).toFixed(0)}%; background:${CAT_COLORS[c]}"></div></div>
-            <div class="avg-val">${formatShort(avg)}</div>
-        </div>`;
+            <div class="avg-val">${formatShort(avg)}</div></div>`;
     }).join('') || '<p class="empty-state">No data yet</p>';
 
-    // Accountability heatmap (last 12 weeks)
     renderAccountability(all);
 }
 
@@ -612,21 +690,15 @@ function renderAccountability(all) {
     const today = new Date();
     const weeks = 12;
     const dayLabels = ['', 'M', '', 'W', '', 'F', ''];
-
-    // Build a map of date -> total hours
     const dayTotals = {};
     all.forEach(e => { dayTotals[e.date] = (dayTotals[e.date] || 0) + e.duration; });
-
-    // Find start (12 weeks ago, on a Sunday)
     const start = new Date(today);
     start.setDate(start.getDate() - (weeks * 7) - start.getDay());
-
     let rows = '';
     for (let dow = 0; dow < 7; dow++) {
         let cells = '';
         for (let w = 0; w <= weeks; w++) {
-            const d = new Date(start);
-            d.setDate(d.getDate() + w * 7 + dow);
+            const d = new Date(start); d.setDate(d.getDate() + w * 7 + dow);
             if (d > today) { cells += '<div class="acc-cell"></div>'; continue; }
             const key = d.toISOString().slice(0, 10);
             const hours = (dayTotals[key] || 0) / 3600000;
@@ -639,14 +711,9 @@ function renderAccountability(all) {
         }
         rows += `<div class="acc-row"><div class="acc-label">${dayLabels[dow]}</div><div class="acc-cells">${cells}</div></div>`;
     }
-
-    grid.innerHTML = rows + `
-        <div class="acc-legend">
-            Less <div class="acc-cell"></div><div class="acc-cell level-1"></div><div class="acc-cell level-2"></div><div class="acc-cell level-3"></div><div class="acc-cell level-4"></div> More
-        </div>`;
+    grid.innerHTML = rows + `<div class="acc-legend">Less <div class="acc-cell"></div><div class="acc-cell level-1"></div><div class="acc-cell level-2"></div><div class="acc-cell level-3"></div><div class="acc-cell level-4"></div> More</div>`;
 }
 
-// Period toggle
 document.querySelectorAll('.period-btn').forEach(btn => {
     btn.addEventListener('click', () => {
         document.querySelectorAll('.period-btn').forEach(b => b.classList.remove('active'));
@@ -657,19 +724,125 @@ document.querySelectorAll('.period-btn').forEach(btn => {
 });
 
 // ═══════════════════════════════════════════════════════════════
+//  RENDER: Weekly Review
+// ═══════════════════════════════════════════════════════════════
+function renderReview() {
+    const weekDays = getWeekDates(reviewWeekOffset);
+    const prevWeekDays = getWeekDates(reviewWeekOffset - 1);
+    const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const today = todayKey();
+
+    // Week label
+    const wStart = new Date(weekDays[0] + 'T12:00:00');
+    const wEnd = new Date(weekDays[6] + 'T12:00:00');
+    $('reviewWeekLabel').textContent = `${wStart.toLocaleDateString([], { month: 'short', day: 'numeric' })} — ${wEnd.toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
+    $('reviewSubtitle').textContent = reviewWeekOffset === 0 ? 'This week' : reviewWeekOffset === -1 ? 'Last week' : '';
+
+    // Gather data
+    const weekEntries = entriesForDates(weekDays);
+    const prevEntries = entriesForDates(prevWeekDays);
+    const { totals: weekTotals, grand: weekGrand } = getTotals(weekEntries);
+    const { totals: prevTotals, grand: prevGrand } = getTotals(prevEntries);
+
+    // Per-day data
+    const perDay = weekDays.map(dk => ({ key: dk, entries: entriesForDate(dk), ...getTotals(entriesForDate(dk)) }));
+    const maxDay = Math.max(...perDay.map(d => d.grand / 3600000), 1);
+    const barHeight = 150;
+
+    // Week bars
+    $('weekBars').innerHTML = perDay.map((d, i) => {
+        const h = d.grand > 0 ? (d.grand / 3600000 / maxDay * barHeight) : 0;
+        const segs = Object.entries(d.totals).sort((a, b) => b[1] - a[1])
+            .map(([c, dur]) => `<div class="wb-seg" style="height:${(dur/d.grand*h).toFixed(1)}px; background:${CAT_COLORS[c]}"></div>`).join('');
+        const isToday = d.key === today;
+        return `<div class="week-bar-col${isToday ? ' is-today' : ''}">
+            <div class="week-bar-hours">${d.grand > 0 ? (d.grand/3600000).toFixed(1)+'h' : ''}</div>
+            <div class="week-bar-stack" style="height:${h}px">${segs}</div>
+            <div class="week-bar-label">${dayNames[i]}</div></div>`;
+    }).join('');
+
+    // Comparison
+    const allCats = [...new Set([...Object.keys(weekTotals), ...Object.keys(prevTotals)])];
+    if (allCats.length === 0) {
+        $('comparisonList').innerHTML = '<p class="empty-state" style="padding:0.5rem">No data to compare</p>';
+    } else {
+        let compHtml = `<div class="comp-item"><div class="comp-dot" style="background:var(--accent)"></div><div class="comp-name" style="font-weight:600">Total</div>
+            <div class="comp-val">${formatShort(weekGrand)}</div>${deltaHtml(weekGrand, prevGrand)}</div>`;
+        compHtml += allCats.sort((a, b) => (weekTotals[b] || 0) - (weekTotals[a] || 0)).map(c => {
+            const curr = weekTotals[c] || 0;
+            const prev = prevTotals[c] || 0;
+            return `<div class="comp-item"><div class="comp-dot" style="background:${CAT_COLORS[c]}"></div><div class="comp-name">${c}</div>
+                <div class="comp-val">${formatShort(curr)}</div>${deltaHtml(curr, prev)}</div>`;
+        }).join('');
+        $('comparisonList').innerHTML = compHtml;
+    }
+
+    // Patterns
+    const patterns = [];
+    if (perDay.length > 0) {
+        const best = perDay.reduce((a, b) => a.grand > b.grand ? a : b);
+        if (best.grand > 0) {
+            const bestName = new Date(best.key + 'T12:00:00').toLocaleDateString([], { weekday: 'long' });
+            patterns.push({ icon: '1', text: `<strong>${bestName}</strong> was your most productive day with <strong>${formatShort(best.grand)}</strong> tracked` });
+        }
+        const topCat = Object.entries(weekTotals).sort((a, b) => b[1] - a[1])[0];
+        if (topCat) {
+            const pct = weekGrand > 0 ? (topCat[1] / weekGrand * 100).toFixed(0) : 0;
+            patterns.push({ icon: '2', text: `<strong>${cap(topCat[0])}</strong> dominated your week at <strong>${pct}%</strong> of total time` });
+        }
+        const weekdayTotal = perDay.slice(0, 5).reduce((s, d) => s + d.grand, 0);
+        const weekendTotal = perDay.slice(5).reduce((s, d) => s + d.grand, 0);
+        if (weekGrand > 0) {
+            const wwRatio = weekendTotal > 0 ? (weekdayTotal / weekendTotal).toFixed(1) : 'N/A';
+            patterns.push({ icon: '3', text: `Weekday vs weekend ratio: <strong>${wwRatio}x</strong> (${formatShort(weekdayTotal)} vs ${formatShort(weekendTotal)})` });
+        }
+        const activeDays = perDay.filter(d => d.grand > 0).length;
+        patterns.push({ icon: '4', text: `You tracked on <strong>${activeDays} of 7</strong> days this week` });
+    }
+    $('patternsList').innerHTML = patterns.length > 0
+        ? patterns.map(p => `<div class="pattern-item"><div class="pattern-icon">${p.icon}.</div><div class="pattern-text">${p.text}</div></div>`).join('')
+        : '<p class="empty-state">Track some time to see patterns</p>';
+
+    // Tags breakdown
+    const tagTotals = getTagTotals(weekEntries);
+    if (Object.keys(tagTotals).length === 0) {
+        $('tagsBreakdown').innerHTML = '<p class="empty-state" style="padding:0.5rem">No tagged entries this week. Add tags to see breakdown.</p>';
+    } else {
+        $('tagsBreakdown').innerHTML = Object.entries(tagTotals).sort((a, b) => b[1] - a[1]).map(([key, dur]) => {
+            const [cat, tag] = key.split('::');
+            return `<div class="tag-row">
+                <div class="tag-cat-dot" style="background:${CAT_COLORS[cat]}"></div>
+                <div class="tag-label">${escapeHtml(tag)} <span class="tag-cat-name">${cap(cat)}</span></div>
+                <div class="tag-val">${formatShort(dur)}</div></div>`;
+        }).join('');
+    }
+}
+
+function deltaHtml(curr, prev) {
+    if (prev === 0 && curr === 0) return '<div class="comp-delta same">—</div>';
+    if (prev === 0) return '<div class="comp-delta up">+new</div>';
+    const pct = ((curr - prev) / prev * 100).toFixed(0);
+    if (pct > 0) return `<div class="comp-delta up">+${pct}%</div>`;
+    if (pct < 0) return `<div class="comp-delta down">${pct}%</div>`;
+    return '<div class="comp-delta same">0%</div>';
+}
+
+$('reviewPrev').addEventListener('click', () => { reviewWeekOffset--; renderReview(); });
+$('reviewNext').addEventListener('click', () => { if (reviewWeekOffset < 0) { reviewWeekOffset++; renderReview(); } });
+
+// ═══════════════════════════════════════════════════════════════
 //  Master Render
 // ═══════════════════════════════════════════════════════════════
 function renderAll() {
     renderDashboard();
     renderCalendar();
     renderInsights();
+    renderReview();
 }
 
 // ─── Init ────────────────────────────────────────────────────
 initCalendar();
 renderAll();
 taskInput.focus();
-
-// Update clock every second
 setInterval(drawClock, 1000);
 drawClock();
