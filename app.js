@@ -244,6 +244,118 @@ function render() {
     renderLog(entries);
 }
 
+// ─── Manual Entry Modal ──────────────────────────────────────
+const addManualBtn = document.getElementById('addManualBtn');
+const manualModal = document.getElementById('manualModal');
+const manualTask = document.getElementById('manualTask');
+const manualDate = document.getElementById('manualDate');
+const manualStart = document.getElementById('manualStart');
+const manualEnd = document.getElementById('manualEnd');
+const modalCancelBtn = document.getElementById('modalCancelBtn');
+const modalSaveBtn = document.getElementById('modalSaveBtn');
+const modalDurationHint = document.getElementById('modalDurationHint');
+const modalCategoryBtns = document.querySelectorAll('#modalCategoryPicker .category-btn');
+
+let modalCategory = 'sleep';
+
+function openManualModal() {
+    manualDate.value = todayKey();
+    manualTask.value = '';
+    manualStart.value = '23:00';
+    manualEnd.value = '07:00';
+    modalCategory = 'sleep';
+    modalCategoryBtns.forEach(b => {
+        b.classList.toggle('active', b.dataset.category === 'sleep');
+    });
+    updateDurationHint();
+    manualModal.classList.add('open');
+    manualTask.focus();
+}
+
+function closeManualModal() {
+    manualModal.classList.remove('open');
+}
+
+function getManualDuration() {
+    const [sh, sm] = manualStart.value.split(':').map(Number);
+    const [eh, em] = manualEnd.value.split(':').map(Number);
+    let startMin = sh * 60 + sm;
+    let endMin = eh * 60 + em;
+    // If end is before start, it wraps to next day
+    if (endMin <= startMin) endMin += 24 * 60;
+    return (endMin - startMin) * 60 * 1000;
+}
+
+function updateDurationHint() {
+    if (!manualStart.value || !manualEnd.value) {
+        modalDurationHint.textContent = '';
+        return;
+    }
+    const dur = getManualDuration();
+    const endNextDay = (() => {
+        const [sh, sm] = manualStart.value.split(':').map(Number);
+        const [eh, em] = manualEnd.value.split(':').map(Number);
+        return (eh * 60 + em) <= (sh * 60 + sm);
+    })();
+    modalDurationHint.textContent = `Duration: ${formatShortDuration(dur)}${endNextDay ? ' (ends next day)' : ''}`;
+}
+
+function saveManualEntry() {
+    const task = manualTask.value.trim() || 'Untitled task';
+    const dateStr = manualDate.value;
+    if (!dateStr || !manualStart.value || !manualEnd.value) return;
+
+    const [sh, sm] = manualStart.value.split(':').map(Number);
+    const [eh, em] = manualEnd.value.split(':').map(Number);
+
+    const startDate = new Date(`${dateStr}T${pad(sh)}:${pad(sm)}:00`);
+    let endDate = new Date(`${dateStr}T${pad(eh)}:${pad(em)}:00`);
+
+    // If end <= start, it wraps to next day
+    if (endDate <= startDate) {
+        endDate = new Date(endDate.getTime() + 24 * 60 * 60 * 1000);
+    }
+
+    const duration = endDate.getTime() - startDate.getTime();
+    if (duration < 60000) return; // at least 1 minute
+
+    const entry = {
+        id: crypto.randomUUID(),
+        task: task,
+        category: modalCategory,
+        start: startDate.getTime(),
+        end: endDate.getTime(),
+        duration: duration,
+        date: dateStr,
+    };
+    addEntry(entry);
+    closeManualModal();
+    render();
+}
+
+modalCategoryBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+        modalCategoryBtns.forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        modalCategory = btn.dataset.category;
+    });
+});
+
+manualStart.addEventListener('input', updateDurationHint);
+manualEnd.addEventListener('input', updateDurationHint);
+
+addManualBtn.addEventListener('click', openManualModal);
+modalCancelBtn.addEventListener('click', closeManualModal);
+modalSaveBtn.addEventListener('click', saveManualEntry);
+
+manualModal.addEventListener('click', (e) => {
+    if (e.target === manualModal) closeManualModal();
+});
+
+manualTask.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') saveManualEntry();
+});
+
 // ─── Events ──────────────────────────────────────────────────
 startBtn.addEventListener('click', startTimer);
 stopBtn.addEventListener('click', stopTimer);

@@ -18,6 +18,7 @@
     --cat-learning: #f59e0b;
     --cat-health: #10b981;
     --cat-personal: #ec4899;
+    --cat-sleep: #8b5cf6;
     --cat-break: #64748b;
 }
 
@@ -141,6 +142,11 @@ header h1 {
     border-color: var(--cat-personal);
     color: #fff;
 }
+.category-btn.active[data-category="sleep"] {
+    background: var(--cat-sleep);
+    border-color: var(--cat-sleep);
+    color: #fff;
+}
 .category-btn.active[data-category="break"] {
     background: var(--cat-break);
     border-color: var(--cat-break);
@@ -187,6 +193,28 @@ header h1 {
     background: #ef4444;
 }
 
+.btn-manual {
+    background: transparent;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+}
+
+.btn-manual:hover:not(:disabled) {
+    background: var(--accent);
+    color: #fff;
+}
+
+.btn-cancel {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+}
+
+.btn-cancel:hover {
+    border-color: var(--text-muted);
+    color: var(--text);
+}
+
 .btn-clear {
     background: transparent;
     border: 1px solid var(--border);
@@ -229,6 +257,7 @@ header h1 {
 .summary-bar .segment[data-category="learning"] { background: var(--cat-learning); }
 .summary-bar .segment[data-category="health"] { background: var(--cat-health); }
 .summary-bar .segment[data-category="personal"] { background: var(--cat-personal); }
+.summary-bar .segment[data-category="sleep"] { background: var(--cat-sleep); }
 .summary-bar .segment[data-category="break"] { background: var(--cat-break); }
 
 .summary-stats {
@@ -336,6 +365,7 @@ header h1 {
 .log-entry .cat-dot[data-category="learning"] { background: var(--cat-learning); }
 .log-entry .cat-dot[data-category="health"] { background: var(--cat-health); }
 .log-entry .cat-dot[data-category="personal"] { background: var(--cat-personal); }
+.log-entry .cat-dot[data-category="sleep"] { background: var(--cat-sleep); }
 .log-entry .cat-dot[data-category="break"] { background: var(--cat-break); }
 
 .log-entry .entry-info {
@@ -381,6 +411,95 @@ header h1 {
 
 .log-entry .delete-btn:hover {
     color: #dc2626;
+}
+
+/* Modal */
+.modal-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.6);
+    backdrop-filter: blur(4px);
+    z-index: 100;
+    align-items: center;
+    justify-content: center;
+}
+
+.modal-overlay.open {
+    display: flex;
+}
+
+.modal {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 1.75rem;
+    width: 90%;
+    max-width: 420px;
+    animation: modalIn 0.2s ease;
+}
+
+@keyframes modalIn {
+    from { opacity: 0; transform: scale(0.95) translateY(10px); }
+    to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.modal h3 {
+    font-size: 1.15rem;
+    font-weight: 600;
+    margin-bottom: 1.25rem;
+}
+
+.modal-field {
+    margin-bottom: 1rem;
+}
+
+.modal-field label {
+    display: block;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    margin-bottom: 0.35rem;
+}
+
+.modal-field input[type="text"],
+.modal-field input[type="date"],
+.modal-field input[type="time"] {
+    width: 100%;
+    padding: 0.6rem 0.75rem;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font-size: 0.9rem;
+    outline: none;
+    transition: border-color 0.2s;
+}
+
+.modal-field input:focus {
+    border-color: var(--accent);
+}
+
+.modal-field .category-picker {
+    margin-bottom: 0;
+}
+
+.modal-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
+}
+
+.modal-hint {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    margin-bottom: 1rem;
+    min-height: 1.2em;
+}
+
+.modal-actions {
+    display: flex;
+    gap: 0.75rem;
+    justify-content: flex-end;
 }
 
 /* Responsive */

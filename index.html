@@ -30,11 +30,13 @@
                     <button class="category-btn" data-category="learning">Learning</button>
                     <button class="category-btn" data-category="health">Health</button>
                     <button class="category-btn" data-category="personal">Personal</button>
+                    <button class="category-btn" data-category="sleep">Sleep</button>
                     <button class="category-btn" data-category="break">Break</button>
                 </div>
                 <div class="timer-controls">
                     <button id="startBtn" class="btn btn-start">Start</button>
                     <button id="stopBtn" class="btn btn-stop" disabled>Stop</button>
+                    <button id="addManualBtn" class="btn btn-manual">+ Add Entry</button>
                 </div>
             </section>
 
@@ -59,6 +61,47 @@
                 </div>
             </section>
         </main>
+    </div>
+
+    <!-- Manual Entry Modal -->
+    <div class="modal-overlay" id="manualModal">
+        <div class="modal">
+            <h3>Add Past Entry</h3>
+            <div class="modal-field">
+                <label for="manualTask">What did you do?</label>
+                <input type="text" id="manualTask" placeholder="e.g. Sleep" maxlength="100" autocomplete="off">
+            </div>
+            <div class="modal-field">
+                <label>Category</label>
+                <div class="category-picker" id="modalCategoryPicker">
+                    <button class="category-btn" data-category="work">Work</button>
+                    <button class="category-btn" data-category="learning">Learning</button>
+                    <button class="category-btn" data-category="health">Health</button>
+                    <button class="category-btn" data-category="personal">Personal</button>
+                    <button class="category-btn active" data-category="sleep">Sleep</button>
+                    <button class="category-btn" data-category="break">Break</button>
+                </div>
+            </div>
+            <div class="modal-field">
+                <label for="manualDate">Date</label>
+                <input type="date" id="manualDate">
+            </div>
+            <div class="modal-row">
+                <div class="modal-field">
+                    <label for="manualStart">Start time</label>
+                    <input type="time" id="manualStart" value="23:00">
+                </div>
+                <div class="modal-field">
+                    <label for="manualEnd">End time</label>
+                    <input type="time" id="manualEnd" value="07:00">
+                </div>
+            </div>
+            <p class="modal-hint" id="modalDurationHint"></p>
+            <div class="modal-actions">
+                <button class="btn btn-cancel" id="modalCancelBtn">Cancel</button>
+                <button class="btn btn-start" id="modalSaveBtn">Save Entry</button>
+            </div>
+        </div>
     </div>
 
     <script src="app.js"></script>
